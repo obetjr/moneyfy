@@ -6,12 +6,6 @@
 <title>Moneyfy — Catatan Keuangan Harian</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#5b4bff">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Moneyfy">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
 <style>
   :root{
     --bg:#070c18; --surface:#111a2e; --surface2:#1a2540; --bd:#243355;
@@ -232,19 +226,22 @@
       </div>
     </div>
     <div class="sec">
-      <h2>📅 12 Bulan Terakhir</h2>
-      <div class="card hscroll" id="yearStrip"></div>
-    </div>
-    <div class="sec">
-      <h2>🏆 Peringkat Kategori</h2>
+      <h2>🏆 Peringkat Kategori (bulan ini)</h2>
       <div class="card" id="rankList"></div>
     </div>
   </div>
 
   <div class="page" id="page-list">
-    <div class="top"><div class="hi">Semua Transaksi 🧾<small id="listMonthLbl"></small></div></div>
+    <div class="top"><div class="hi">Riwayat 🧾<small>Ketuk tanggal untuk lihat rincian harian</small></div></div>
     <div class="sec">
-      <div class="hscroll" id="filterPills" style="margin-bottom:12px"></div>
+      <div class="monnav">
+        <button id="prevM2">‹</button>
+        <div class="cur" id="curMonth2"></div>
+        <button id="nextM2">›</button>
+      </div>
+      <div class="card" id="calendar"></div>
+      <div id="dayDetail" style="margin-top:12px"></div>
+      <div class="hscroll" id="filterPills" style="margin:12px 0"></div>
       <input id="fSearch" type="search" placeholder="🔍 Cari keterangan..." style="margin-bottom:12px">
       <div class="card" id="fullList"></div>
     </div>
@@ -499,26 +496,127 @@ function txnRow(t){
   </div>`;
 }
 function renderRecent(){
-  const rows=[...monthItems()].sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id).slice(0,6);
-  $('recentList').innerHTML=rows.length?rows.map(txnRow).join(''):'<div class="empty"><span class="big">✏️</span>Belum ada transaksi bulan ini.<br>Tekan tombol <b>+</b> di bawah!</div>';
+  const rows=[...monthItems()].sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id);
+  if(!rows.length){ $('recentList').innerHTML='<div class="empty"><span class="big">✏️</span>Belum ada transaksi bulan ini.<br>Tekan tombol <b>+</b> di bawah!</div>'; return; }
+  // maksimal 3 hari terakhir, sisanya lewat "Lihat semua" ke Riwayat
+  const dates=[...new Set(rows.map(r=>r.date))].slice(0,3);
+  let html='';
+  for(const d of dates){
+    html+=`<div class="daysep" data-day="${d}" style="cursor:pointer">📅 ${fmtDate(d)} ▾ <span style="color:var(--pri); font-size:10px">· lihat rincian</span></div>`;
+    for(const t of rows.filter(r=>r.date===d)) html+=txnRow(t);
+  }
+  if([...new Set(rows.map(r=>r.date))].length>3)
+    html+=`<div style="text-align:center; padding-top:12px"><button class="lnk" id="seeMoreBtn" style="font-size:13px">Lihat semua di Riwayat →</button></div>`;
+  $('recentList').innerHTML=html;
+  $('seeMoreBtn')?.addEventListener('click',()=>document.querySelector('.tab[data-page="page-list"]').click());
 }
 
+/* Rincian harian: klik tanggal -> popup detail pemasukan/pengeluaran/jumlah */
+function openDay(date){
+  const dayTxns=items.filter(i=>i.date===date).sort((a,b)=>a.id-b.id);
+  if(!dayTxns.length) return;
+  const tin=dayTxns.filter(i=>i.type==='in').reduce((a,i)=>a+i.amount,0);
+  const tout=dayTxns.filter(i=>i.type==='out').reduce((a,i)=>a+i.amount,0);
+  const net=tin-tout;
+  $('dlgTitle').textContent='📅 '+fmtDate(date);
+  $('dlgBody').innerHTML=`
+    <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:14px">
+      <div style="background:rgba(45,212,167,.14); border-radius:12px; padding:10px 6px; text-align:center">
+        <div style="font-size:9.5px; color:var(--mut); font-weight:700; text-transform:uppercase">Pemasukan</div>
+        <div style="font-size:12.5px; font-weight:800; color:var(--green); margin-top:3px">${rp(tin)}</div>
+      </div>
+      <div style="background:rgba(255,107,138,.14); border-radius:12px; padding:10px 6px; text-align:center">
+        <div style="font-size:9.5px; color:var(--mut); font-weight:700; text-transform:uppercase">Pengeluaran</div>
+        <div style="font-size:12.5px; font-weight:800; color:var(--red); margin-top:3px">${rp(tout)}</div>
+      </div>
+      <div style="background:${net>=0?'rgba(45,212,167,.14)':'rgba(255,107,138,.14)'}; border-radius:12px; padding:10px 6px; text-align:center">
+        <div style="font-size:9.5px; color:var(--mut); font-weight:700; text-transform:uppercase">Jumlah Harian</div>
+        <div style="font-size:12.5px; font-weight:800; color:${net>=0?'var(--green)':'var(--red)'}; margin-top:3px">${net>=0?'+':'−'}${rp(Math.abs(net))}</div>
+      </div>
+    </div>
+    <div style="font-size:11px; color:var(--mut); font-weight:700; text-transform:uppercase; letter-spacing:.6px; margin-bottom:4px">${dayTxns.length} transaksi — ketuk tanggal untuk tutup</div>
+    ${dayTxns.map(txnRow).join('')}`;
+  const d=$('dlg'); d.showModal();
+  $('dlgSave').style.display='none';
+  $('dlgCancel').textContent='Tutup';
+  $('dlgCancel').onclick=()=>{ d.close(); };
+  const restore=()=>{ $('dlgSave').style.display=''; $('dlgCancel').textContent='Batal'; d.removeEventListener('close',restore); };
+  d.addEventListener('close',restore);
+}
+document.addEventListener('click',e=>{
+  const day=e.target.closest('[data-day]');
+  if(day){ e.stopPropagation(); openDay(day.dataset.day); }
+});
+
 function renderFilters(){
-  const cats=CATS_OUT.concat(CATS_IN).map(x=>x[1]);
-  const pills=[['','Semua'],['in','Pemasukan'],['out','Pengeluaran'],...cats.map(c=>[c,c])];
+  const pills=[['','Semua'],['in','Pemasukan'],['out','Pengeluaran']];
   $('filterPills').innerHTML=pills.map(([v,l])=>`<div class="pill ${fFilter===v?'on':''}" data-f="${v}">${l}</div>`).join('');
+}
+/* Kalender bulanan dengan rincian harian */
+let selDay=null;
+const DOW=['Sen','Sel','Rab','Kam','Jum','Sab','Min'];
+function renderCal(){
+  const [y,m]=viewYM.split('-').map(Number);
+  $('curMonth2').textContent=MONTHS[m-1]+' '+y;
+  const first=new Date(y,m-1,1);
+  const offset=(first.getDay()+6)%7;              // Senin = kolom pertama
+  const days=new Date(y,m,0).getDate();
+  const hasTxn=new Set(monthItems().map(i=>i.date.slice(8)));
+  let cell=0;
+  let html='<div style="display:grid; grid-template-columns:repeat(7,1fr); gap:2px">';
+  html+=DOW.map(d=>`<div style="text-align:center; font-size:10px; color:var(--mut); font-weight:800; padding:4px 0">${d}</div>`).join('');
+  for(let k=0;k<offset;k++){ html+='<div></div>'; cell++; }
+  for(let d=1;d<=days;d++){
+    const ymd=viewYM+'-'+String(d).padStart(2,'0');
+    const txns=items.filter(i=>i.date===ymd);
+    const net=txns.reduce((a,i)=>a+(i.type==='in'?i.amount:-i.amount),0);
+    const today=ymd===nowYM()&&viewYM===nowYM();
+    html+=`<div data-cal="${ymd}" style="text-align:center; padding:7px 0; border-radius:11px; cursor:pointer;
+      background:${selDay===ymd?'var(--grad)':txns.length?'rgba(109,92,255,.12)':'transparent'};
+      ${today?'border:1.5px solid var(--pri);':''} transition:background .2s">
+      <div style="font-size:12.5px; font-weight:${txns.length||today?800:600}; color:${selDay===ymd?'#fff':txns.length?'var(--fg)':'var(--mut)'}">${d}</div>
+      ${txns.length?`<div style="font-size:8.5px; font-weight:800; color:${selDay===ymd?'#fff':net>=0?'var(--green)':'var(--red)'}; margin-top:1px">${net>=0?'+':'−'}${Math.round(Math.abs(net)/1000)}k</div>`:'<div style="height:10px"></div>'}
+    </div>`;
+    cell++;
+  }
+  html+='</div><div style="font-size:11px; color:var(--mut); margin-top:10px; text-align:center">🟣 tanggal berwarna = ada transaksi · ketuk untuk rincian</div>';
+  $('calendar').innerHTML=html;
+}
+function renderDayDetail(){
+  const el=$('dayDetail');
+  if(!selDay){ el.innerHTML=''; return; }
+  const dayTxns=items.filter(i=>i.date===selDay).sort((a,b)=>a.id-b.id);
+  const tin=dayTxns.filter(i=>i.type==='in').reduce((a,i)=>a+i.amount,0);
+  const tout=dayTxns.filter(i=>i.type==='out').reduce((a,i)=>a+i.amount,0);
+  const net=tin-tout;
+  el.innerHTML=`<div class="card" style="animation:slideup .3s ease">
+    <h2 style="font-size:14px; margin-bottom:12px">📅 Rincian ${fmtDate(selDay)}</h2>
+    <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:12px">
+      <div style="background:rgba(45,212,167,.14); border-radius:12px; padding:10px 6px; text-align:center">
+        <div style="font-size:9.5px; color:var(--mut); font-weight:700; text-transform:uppercase">Pemasukan</div>
+        <div style="font-size:12.5px; font-weight:800; color:var(--green); margin-top:3px">${rp(tin)}</div>
+      </div>
+      <div style="background:rgba(255,107,138,.14); border-radius:12px; padding:10px 6px; text-align:center">
+        <div style="font-size:9.5px; color:var(--mut); font-weight:700; text-transform:uppercase">Pengeluaran</div>
+        <div style="font-size:12.5px; font-weight:800; color:var(--red); margin-top:3px">${rp(tout)}</div>
+      </div>
+      <div style="background:${net>=0?'rgba(45,212,167,.14)':'rgba(255,107,138,.14)'}; border-radius:12px; padding:10px 6px; text-align:center">
+        <div style="font-size:9.5px; color:var(--mut); font-weight:700; text-transform:uppercase">Jumlah</div>
+        <div style="font-size:12.5px; font-weight:800; color:${net>=0?'var(--green)':'var(--red)'}; margin-top:3px">${net>=0?'+':'−'}${rp(Math.abs(net))}</div>
+      </div>
+    </div>
+    ${dayTxns.length?dayTxns.map(txnRow).join(''):'<div class="empty">Tidak ada transaksi di tanggal ini</div>'}
+  </div>`;
 }
 $('filterPills').addEventListener('click',e=>{ const p=e.target.closest('.pill'); if(p){ fFilter=p.dataset.f; renderFilters(); renderFull(); } });
 function renderFull(){
-  const [y,m]=viewYM.split('-');
-  $('listMonthLbl').textContent=MONTHS[+m-1]+' '+y;
   const q=$('fSearch').value.toLowerCase();
   let rows=[...monthItems()].sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id);
   if(fFilter==='in'||fFilter==='out') rows=rows.filter(r=>r.type===fFilter);
   else if(fFilter) rows=rows.filter(r=>r.cat===fFilter);
   if(q) rows=rows.filter(r=>(r.note||'').toLowerCase().includes(q));
   let html='', last='';
-  for(const t of rows){ if(t.date!==last){ last=t.date; html+=`<div class="daysep">${fmtDate(t.date)}</div>`; } html+=txnRow(t); }
+  for(const t of rows){ if(t.date!==last){ last=t.date; html+=`<div class="daysep" data-day="${t.date}" style="cursor:pointer">${fmtDate(t.date)} ▾</div>`; } html+=txnRow(t); }
   $('fullList').innerHTML=html||'<div class="empty"><span class="big">🤷</span>Tidak ada transaksi yang cocok</div>';
 }
 $('fSearch').addEventListener('input',renderFull);
@@ -567,13 +665,6 @@ function renderChart(){
     const diff=Math.round((cur.out-prev.out)/prev.out*100);
     $('chartNote').textContent=diff>=0?`⬆️ Pengeluaran bulan ini naik ${diff}% dari bulan lalu`:`⬇️ Mantap! Pengeluaran turun ${Math.abs(diff)}% dari bulan lalu`;
   } else $('chartNote').textContent='';
-  const last12=[]; for(let k=11;k>=0;k--){ const x=new Date(viewYM+'-01'); x.setMonth(x.getMonth()-k); last12.push(x.toISOString().slice(0,7)); }
-  $('yearStrip').innerHTML=last12.map(ym=>{
-    const mi=items.filter(i=>i.date.startsWith(ym));
-    const o=mi.filter(i=>i.type==='out').reduce((a,i)=>a+i.amount,0);
-    const [,m]=ym.split('-');
-    return `<div class="q" style="min-width:80px; ${ym===viewYM?'border-color:var(--pri)':''}"><div class="v" style="font-size:11px">${MONTHS[+m-1].slice(0,3)}</div><div class="l" style="margin-top:5px; font-size:10px; text-transform:none; letter-spacing:0; color:${o?'var(--red)':'var(--mut)'}">${o?rp(o):'—'}</div></div>`;
-  }).join('');
 }
 function renderRank(){
   const byCat={};
@@ -582,7 +673,14 @@ function renderRank(){
   $('rankList').innerHTML=rows.length?rows.map(([c,v],k)=>`<div class="txn"><div class="rankno">#${k+1}</div><div class="desc"><b>${c}</b></div><div class="amt out">${rp(v)}</div></div>`).join(''):'<div class="empty"><span class="big">🏆</span>Belum ada data bulan ini</div>';
 }
 
-function renderAll(){ renderSummary(); renderDonut(); renderBud(); renderGoals(); renderRecent(); renderFilters(); renderFull(); renderChart(); renderRank(); }
+function renderAll(){ renderSummary(); renderDonut(); renderBud(); renderGoals(); renderRecent(); renderFilters(); renderCal(); renderDayDetail(); renderFull(); renderChart(); renderRank(); }
+
+$('calendar').addEventListener('click',e=>{
+  const c=e.target.closest('[data-cal]');
+  if(c){ selDay=(selDay===c.dataset.cal)?null:c.dataset.cal; renderCal(); renderDayDetail(); }
+});
+$('prevM2').onclick=()=>shiftMonth(-1);
+$('nextM2').onclick=()=>shiftMonth(1);
 
 $('lnkBud').onclick=()=>{
   const cats=CATS_OUT.map(c=>c[1]);
@@ -606,12 +704,6 @@ $('date').value=new Date().toISOString().slice(0,10);
 viewYM=nowYM();
 renderCatPick();
 renderAll();
-
-/* PWA: daftarkan service worker */
-if('serviceWorker' in navigator){
-  navigator.serviceWorker.register('sw.js').catch(()=>{});
-}
-
 </script>
 </body>
 </html>
